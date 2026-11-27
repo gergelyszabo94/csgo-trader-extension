@@ -1,13 +1,16 @@
 import { getFloatInfoFromCache } from 'utils/floatCaching';
-import { getPrice, getStickerPriceTotal, getCustomPrice } from 'utils/pricing';
+import {
+  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount,
+} from 'utils/pricing';
 import itemTypes from 'utils/static/itemTypes';
 import { getPattern, parseStickerInfo, parseCharmInfo } from 'utils/utilsModular';
+import { currencies } from 'utils/static/pricing';
 
 const addPricesAndFloatsToInventory = (inventory) => new Promise((resolve, reject) => {
   chrome.storage.local.get(
-    ['prices', 'exchangeRate', 'currency', 'itemPricing', 'pricingProvider', 'pricingMode', 'customItemPrices'],
+    ['prices', 'exchangeRate', 'currency', 'itemPricing', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
     ({
-      prices, exchangeRate, currency, itemPricing, pricingProvider, pricingMode, customItemPrices,
+      prices, exchangeRate, currency, itemPricing, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
     }) => {
       if (itemPricing) {
         let total = 0.0;
@@ -17,16 +20,28 @@ const addPricesAndFloatsToInventory = (inventory) => new Promise((resolve, rejec
         getFloatInfoFromCache(floatCacheAssetIDs).then(
           (floatCache) => {
             inventory.forEach((item) => {
-              const customPrice = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency);
-              if (customPrice) {
-                item.price = customPrice;
-                total += parseFloat(customPrice.price);
+              let itemPrice = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency);
+              if (itemPrice) {
+                item.price = itemPrice;
+                total += parseFloat(itemPrice.price);
               } else if (prices[item.market_hash_name] !== undefined
                 && prices[item.market_hash_name] !== 'null') {
-                item.price = getPrice(item.market_hash_name, item.dopplerInfo, prices,
+                itemPrice = getPrice(item.market_hash_name, item.dopplerInfo, prices,
                   pricingProvider, pricingMode, exchangeRate, currency);
-                total += parseFloat(item.price.price);
+                item.price = itemPrice;
+                total += parseFloat(itemPrice.price);
               }
+              
+              // Add overpay amount if set
+              const overpay = getOverpayAmount(item.assetid, overpayAmounts, exchangeRate, currency);
+              if (overpay && item.price) {
+                const basePrice = parseFloat(item.price.price);
+                const overpayAmount = parseFloat(overpay.amount);
+                const totalPrice = basePrice + overpayAmount;
+                item.price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                total = total - basePrice + totalPrice;
+              }
+              
               if (((floatCache[item.assetid] !== undefined && floatCache[item.assetid] !== null) || item.floatInfo)
                 && itemTypes[item.type.key].float) {
                 item.floatInfo = floatCache[item.assetid] ? floatCache[item.assetid] : item.floatInfo;

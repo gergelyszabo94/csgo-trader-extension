@@ -30,6 +30,7 @@ import {
   priceQueue, workOnPriceQueue, getSteamWalletCurrency, initPriceQueue,
   updateWalletCurrency, getOrderBook,
   getPrice, getStickerPriceTotal, getCustomPrice, setCustomPrice, removeCustomPrice,
+  getOverpayAmount, setOverpayAmount, removeOverpayAmount,
 }
   from 'utils/pricing';
 import { getItemByIDs, getIDsFromElement, findElementByIDs } from 'utils/itemsToElementsToItems';
@@ -59,6 +60,7 @@ let showDuplicates = true;
 let showAllExteriorsMenu = false;
 let addInstantSellButton = false;
 let safeInstantAndQuickSellFlag = true;
+let showCustomPriceAndOverpay = true;
 // variables for the countdown recursive logic
 let countingDown = false;
 let countDownID = '';
@@ -142,7 +144,7 @@ const goToPreviousInventoryPage = () => {
 
 const cleanUpElements = () => {
   document.querySelectorAll(
-    '.upperModule, .lowerModule, .inTradesInfoModule, .otherExteriors, .customName,.startingAtVolume,.marketActionInstantSell, .marketActionQuickSell, .listingError, .pricEmpireLink, .buffLink, .customPriceModule, .inspectOnServer, .multiSellLink, .floatDBLink, .inbrowserInspectLink, .inbrowserInspectImageLink, .youpinLink, .csfloatMarketLink, .customAccessoryPrice, .customTotalAccessoryPrice',
+    '.upperModule, .lowerModule, .inTradesInfoModule, .otherExteriors, .customName,.startingAtVolume,.marketActionInstantSell, .marketActionQuickSell, .listingError, .pricEmpireLink, .buffLink, .customPriceModule, .overpayModule, .inspectOnServer, .multiSellLink, .floatDBLink, .inbrowserInspectLink, .inbrowserInspectImageLink, .youpinLink, .csfloatMarketLink, .customAccessoryPrice, .customTotalAccessoryPrice',
   ).forEach((element) => {
     element.remove();
   });
@@ -242,9 +244,9 @@ const getItemInfoFromPage = (appID, contextID) => {
 
 const getCSGOInventoryDataFromPage = () => new Promise((resolve) => {
   chrome.storage.local.get(
-    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices'],
+    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
     ({
-      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices,
+      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
     }) => {
       const itemsFromPage = [];
       const context2ItemsFromPage = getItemInfoFromPage(steamApps.CSGO.appID, '2').sort((a, b) => {
@@ -327,6 +329,18 @@ const getCSGOInventoryDataFromPage = () => new Promise((resolve) => {
               price = (isOwnInventory() && getCustomPrice(assetID, customItemPrices, exchangeRate, currency))
                 || getPrice(marketHashName, dopplerInfo, prices,
                   pricingProvider, pricingMode, exchangeRate, currency);
+              
+              // Add overpay amount if set
+              if (isOwnInventory()) {
+                const overpay = getOverpayAmount(assetID, overpayAmounts, exchangeRate, currency);
+                if (overpay) {
+                  const basePrice = parseFloat(price.price);
+                  const overpayAmount = parseFloat(overpay.amount);
+                  const totalPrice = basePrice + overpayAmount;
+                  price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                }
+              }
+              
               inventoryTotal += parseFloat(price.price);
             } else price = { price: '', display: '' };
 
@@ -1102,9 +1116,13 @@ const addRightSideElements = (reRun) => {
             if (showPriceEmpireLinkInInventory) inspectButton.parentNode.insertAdjacentHTML('beforebegin', DOMPurify.sanitize(priceEmpireLink, { ADD_ATTR: ['target'] }));
             if (showYoupinLookupInInventory) inspectButton.parentNode.insertAdjacentHTML('beforebegin', DOMPurify.sanitize(youpinLink, { ADD_ATTR: ['target'] }));
             if (showCSFloatMarketLookupInInventory) inspectButton.parentNode.insertAdjacentHTML('beforebegin', DOMPurify.sanitize(csfloatMarketLink, { ADD_ATTR: ['target'] }));
-            if (isOwnInventory()) {
+            if (isOwnInventory() && showCustomPriceAndOverpay) {
               // eslint-disable-next-line no-use-before-define
               createCustomPriceModule(item).then((module) => {
+                inspectButton.parentNode.insertAdjacentElement('beforebegin', module);
+              });
+              // eslint-disable-next-line no-use-before-define
+              createOverpayModule(item).then((module) => {
                 inspectButton.parentNode.insertAdjacentElement('beforebegin', module);
               });
             }
@@ -1380,17 +1398,27 @@ const setInventoryTotal = () => {
 // recalculates the prices of own items after a custom price change (also triggered from other tabs)
 const refreshCustomPrices = () => {
   chrome.storage.local.get(
-    ['customItemPrices', 'prices', 'exchangeRate', 'currency', 'pricingProvider', 'pricingMode', 'itemPricing'],
+    ['customItemPrices', 'overpayAmounts', 'prices', 'exchangeRate', 'currency', 'pricingProvider', 'pricingMode', 'itemPricing'],
     ({
-      customItemPrices, prices, exchangeRate, currency, pricingProvider, pricingMode, itemPricing,
+      customItemPrices, overpayAmounts, prices, exchangeRate, currency, pricingProvider, pricingMode, itemPricing,
     }) => {
       if (!itemPricing || !isOwnInventory()) return;
       let total = 0.0;
       items.forEach((item) => {
         if (item.appid !== steamApps.CSGO.appID) return;
-        const newPrice = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency)
+        let newPrice = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency)
           || getPrice(item.market_hash_name, item.dopplerInfo, prices,
             pricingProvider, pricingMode, exchangeRate, currency);
+        
+        // Add overpay amount if set
+        const overpay = getOverpayAmount(item.assetid, overpayAmounts, exchangeRate, currency);
+        if (overpay) {
+          const basePrice = parseFloat(newPrice.price);
+          const overpayAmount = parseFloat(overpay.amount);
+          const totalPrice = basePrice + overpayAmount;
+          newPrice = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+        }
+        
         if (item.price && item.price.price === newPrice.price) {
           total += parseFloat(item.price.price);
           return;
@@ -1467,8 +1495,66 @@ const createCustomPriceModule = (item) => new Promise((resolve) => {
   });
 });
 
+const createOverpayModule = (item) => new Promise((resolve) => {
+  chrome.storage.local.get(['overpayAmounts', 'exchangeRate', 'currency'], ({ overpayAmounts, exchangeRate, currency }) => {
+    const sign = currencies[currency].sign;
+    const overpay = getOverpayAmount(item.assetid, overpayAmounts, exchangeRate, currency);
+    const module = document.createElement('div');
+    module.classList.add('overpayModule');
+    module.style.marginBottom = '10px';
+
+    const hint = 'Set an overpay amount that will be added to the standard price (in your selected currency). Only you see it, and it is used in inventory totals and trade offers.';
+    module.setAttribute('title', hint);
+
+    const label = document.createElement('div');
+    label.innerText = overpay ? `Overpay: ${overpay.display}` : 'Overpay: not set';
+    module.appendChild(label);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = `Overpay (${sign})`;
+    input.style.width = '80px';
+    input.style.marginRight = '5px';
+    input.title = hint;
+    if (overpay) input.value = overpay.amount;
+    module.appendChild(input);
+
+    const saveButton = document.createElement('a');
+    saveButton.classList.add('btn_small', 'btn_grey_white_innerfade');
+    saveButton.style.marginRight = '5px';
+    saveButton.innerHTML = '<span>Set overpay</span>';
+    saveButton.title = hint;
+    saveButton.addEventListener('click', () => {
+      const value = parseFloat(input.value.replace(',', '.'));
+      if (!Number.isFinite(value) || value < 0 || !exchangeRate) {
+        label.innerText = 'Enter a valid amount';
+        return;
+      }
+      setOverpayAmount(item.assetid, value / exchangeRate, item.market_hash_name, item.name)
+        .then(() => {
+          label.innerText = `Overpay: ${sign}${value.toFixed(2)}`;
+        });
+    });
+    module.appendChild(saveButton);
+
+    const resetButton = document.createElement('a');
+    resetButton.classList.add('btn_small', 'btn_grey_white_innerfade');
+    resetButton.innerHTML = '<span>Reset</span>';
+    resetButton.addEventListener('click', () => {
+      removeOverpayAmount(item.assetid).then(() => {
+        label.innerText = 'Overpay: not set';
+        input.value = '';
+      });
+    });
+    module.appendChild(resetButton);
+
+    resolve(module);
+  });
+});
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes.customItemPrices) refreshCustomPrices();
+  if (areaName === 'local' && changes.overpayAmounts) refreshCustomPrices();
 });
 
 const unselectAllItems = () => {
@@ -2639,12 +2725,12 @@ if (defaultActiveInventoryAppID !== null) {
     'numberOfFloatDigitsToShow', 'inventoryShowDuplicateCount',
     'showPaintSeedOnItems', 'showFloatRankOnItems', 'contrastingLook',
     'showAllExteriorsInventory', 'inventoryInstantQuickButtons',
-    'safeInstantQuickSell',
+    'safeInstantQuickSell', 'showCustomPriceAndOverpay',
   ], ({
     numberOfFloatDigitsToShow, inventoryShowDuplicateCount,
     showPaintSeedOnItems, showFloatRankOnItems, contrastingLook,
     showAllExteriorsInventory, inventoryInstantQuickButtons,
-    safeInstantQuickSell,
+    safeInstantQuickSell, showCustomPriceAndOverpay: showCustomPriceAndOverpayValue,
   }) => {
     floatDigitsToShow = numberOfFloatDigitsToShow;
     showPaintSeeds = showPaintSeedOnItems;
@@ -2654,6 +2740,9 @@ if (defaultActiveInventoryAppID !== null) {
     showAllExteriorsMenu = showAllExteriorsInventory;
     addInstantSellButton = inventoryInstantQuickButtons;
     safeInstantAndQuickSellFlag = safeInstantQuickSell;
+    if (showCustomPriceAndOverpayValue !== undefined) {
+      showCustomPriceAndOverpay = showCustomPriceAndOverpayValue;
+    }
   });
 
   // listens to manual inventory tab/game changes

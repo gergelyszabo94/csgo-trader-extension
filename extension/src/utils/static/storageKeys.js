@@ -282,6 +282,7 @@ const storageKeys = {
   logOutDetected: false,
   lastLogoutNotified: new Date('2020-01-01T00:00:00.000Z').getTime(),
   inventoryShowDuplicateCount: true,
+  showCustomPriceAndOverpay: true,
   legitSiteBotGroup: [
     'skinportbots',
     'tradeitggbots',

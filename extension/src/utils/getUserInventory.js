@@ -1,6 +1,8 @@
 import { getFloatInfoFromCache } from 'utils/floatCaching';
 import itemTypes from 'utils/static/itemTypes';
-import { getPrice, getStickerPriceTotal, getCustomPrice } from 'utils/pricing';
+import {
+  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount,
+} from 'utils/pricing';
 import { getShortDate, parseSteamTradabilityDate } from 'utils/dateTime';
 import {
   getDopplerInfo,
@@ -13,12 +15,13 @@ import {
 } from 'utils/utilsModular';
 import steamApps from 'utils/static/steamApps';
 import { getItemMarketLink, getCollection } from 'utils/simpleUtils';
+import { currencies } from 'utils/static/pricing';
 
 const getUserCSGOInventory = (steamID, contextID) => new Promise((resolve, reject) => {
   chrome.storage.local.get(
-    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices'],
+    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
     ({
-      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices,
+      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
     }) => {
       const getRequest = new Request(`https://steamcommunity.com/profiles/${steamID}/inventory/json/${steamApps.CSGO.appID}/${contextID}/?l=english`);
       fetch(getRequest).then((response) => {
@@ -90,6 +93,16 @@ const getUserCSGOInventory = (steamID, contextID) => new Promise((resolve, rejec
                       price = getCustomPrice(assetID, customItemPrices, exchangeRate, currency)
                         || getPrice(marketHashName, dopplerInfo, prices,
                           pricingProvider, pricingMode, exchangeRate, currency);
+                      
+                      // Add overpay amount if set
+                      const overpay = getOverpayAmount(assetID, overpayAmounts, exchangeRate, currency);
+                      if (overpay) {
+                        const basePrice = parseFloat(price.price);
+                        const overpayAmount = parseFloat(overpay.amount);
+                        const totalPrice = basePrice + overpayAmount;
+                        price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                      }
+                      
                       inventoryTotal += parseFloat(price.price);
                     } else price = { price: '', display: '' };
 

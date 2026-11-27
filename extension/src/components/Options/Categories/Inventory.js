@@ -81,6 +81,12 @@ const inventory = () => {
         description="Shows the number of duplicates on the selected item (same market name)"
       />
       <Row
+        name="Show custom price and overpay"
+        id="showCustomPriceAndOverpay"
+        type="flipSwitchStorage"
+        description="Shows custom price and overpay amount options for items in your inventory"
+      />
+      <Row
         name="Show Selected items table"
         id="showSelectedItemsTable"
         type="flipSwitchStorage"

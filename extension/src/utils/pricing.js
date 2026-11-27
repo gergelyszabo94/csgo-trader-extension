@@ -420,6 +420,25 @@ const clearCustomPrices = () => new Promise((resolve) => {
   chrome.runtime.sendMessage({ customPrice: { action: 'clear' } }, () => resolve());
 });
 
+const getOverpayAmount = (assetID, overpayAmounts, exchangeRate, currency) => {
+  const overpay = overpayAmounts ? overpayAmounts[assetID] : undefined;
+  if (overpay === undefined || typeof overpay.usdAmount !== 'number') return null;
+  const amount = (overpay.usdAmount * exchangeRate).toFixed(2);
+  return { amount, display: currencies[currency].sign + amount };
+};
+
+const setOverpayAmount = (assetID, usdAmount, marketHashName, name) => new Promise((resolve) => {
+  chrome.runtime.sendMessage({
+    overpayAmount: {
+      action: 'set', assetID, usdAmount, marketHashName, name,
+    },
+  }, () => resolve());
+});
+
+const removeOverpayAmount = (assetID) => new Promise((resolve) => {
+  chrome.runtime.sendMessage({ overpayAmount: { action: 'remove', assetID } }, () => resolve());
+});
+
 const getStickerPriceTotal = (stickers, currency) => {
   let total = 0.0;
   if (stickers !== null) {
@@ -553,4 +572,5 @@ export {
   addRealTimePriceIndicator, initPriceQueue,
   addRealTimePriceToPage, updateWalletCurrency, getOrderBook,
   getCustomPrice, setCustomPrice, removeCustomPrice, clearCustomPrices,
+  getOverpayAmount, setOverpayAmount, removeOverpayAmount,
 };
