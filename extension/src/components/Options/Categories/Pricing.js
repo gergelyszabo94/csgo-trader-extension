@@ -4,6 +4,8 @@ import { currencies, pricingProviders, realTimePricingModes } from 'utils/static
 import Category from '../Category/Category';
 import Row from '../Row';
 import CustomPrices from './CustomPrices';
+import OverpayAmounts from './OverpayAmounts';
+import OverpayPercentages from './OverpayPercentages';
 
 const pricing = () => {
   const transformCurrencies = () => {
@@ -111,6 +113,8 @@ const pricing = () => {
                      If you set it too low then the extension will keep retrying too often and you risk getting a temporary ip ban from Steam."
       />
       <CustomPrices />
+      <OverpayAmounts />
+      <OverpayPercentages />
     </Category>
   );
 };

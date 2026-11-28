@@ -34,6 +34,18 @@ const queueOverpayAmountUpdate = (update) => {
   return overpayAmountQueue;
 };
 
+// serializes overpay percentage writes so concurrent tabs don't overwrite each other's changes
+let overpayPercentageQueue = Promise.resolve();
+const queueOverpayPercentageUpdate = (update) => {
+  overpayPercentageQueue = overpayPercentageQueue.then(() => new Promise((resolve) => {
+    chrome.storage.local.get('overpayPercentages', ({ overpayPercentages }) => {
+      const updated = update({ ...(overpayPercentages || {}) });
+      chrome.storage.local.set({ overpayPercentages: updated }, () => resolve());
+    });
+  })).catch(() => {});
+  return overpayPercentageQueue;
+};
+
 // content scripts can't make cross domain requests because of security
 // most of the messaging required is to work around this limitation
 // and make the request from background script context
@@ -87,6 +99,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       } else if (action === 'remove') delete amounts[assetID];
       else if (action === 'clear') return {};
       return amounts;
+    }).then(() => sendResponse({ success: true }));
+    return true;
+  }
+  if (request.overpayPercentage !== undefined) {
+    const {
+      action, assetID, percentage, marketHashName, name,
+    } = request.overpayPercentage;
+    queueOverpayPercentageUpdate((percentages) => {
+      if (action === 'set') {
+        if (typeof percentage === 'number' && Number.isFinite(percentage) && percentage >= 0) {
+          percentages[assetID] = {
+            percentage, marketHashName, name, updatedAt: Date.now(),
+          };
+        }
+      } else if (action === 'remove') delete percentages[assetID];
+      else if (action === 'clear') return {};
+      return percentages;
     }).then(() => sendResponse({ success: true }));
     return true;
   }

@@ -31,6 +31,7 @@ import {
   updateWalletCurrency, getOrderBook,
   getPrice, getStickerPriceTotal, getCustomPrice, setCustomPrice, removeCustomPrice,
   getOverpayAmount, setOverpayAmount, removeOverpayAmount,
+  getOverpayPercentage, setOverpayPercentage, removeOverpayPercentage,
 }
   from 'utils/pricing';
 import { getItemByIDs, getIDsFromElement, findElementByIDs } from 'utils/itemsToElementsToItems';
@@ -144,7 +145,7 @@ const goToPreviousInventoryPage = () => {
 
 const cleanUpElements = () => {
   document.querySelectorAll(
-    '.upperModule, .lowerModule, .inTradesInfoModule, .otherExteriors, .customName,.startingAtVolume,.marketActionInstantSell, .marketActionQuickSell, .listingError, .pricEmpireLink, .buffLink, .customPriceModule, .overpayModule, .inspectOnServer, .multiSellLink, .floatDBLink, .inbrowserInspectLink, .inbrowserInspectImageLink, .youpinLink, .csfloatMarketLink, .customAccessoryPrice, .customTotalAccessoryPrice',
+    '.upperModule, .lowerModule, .inTradesInfoModule, .otherExteriors, .customName,.startingAtVolume,.marketActionInstantSell, .marketActionQuickSell, .listingError, .pricEmpireLink, .buffLink, .customPriceModule, .overpayModule, .overpayPercentageModule, .inspectOnServer, .multiSellLink, .floatDBLink, .inbrowserInspectLink, .inbrowserInspectImageLink, .youpinLink, .csfloatMarketLink, .customAccessoryPrice, .customTotalAccessoryPrice',
   ).forEach((element) => {
     element.remove();
   });
@@ -244,9 +245,9 @@ const getItemInfoFromPage = (appID, contextID) => {
 
 const getCSGOInventoryDataFromPage = () => new Promise((resolve) => {
   chrome.storage.local.get(
-    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
+    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts', 'overpayPercentages'],
     ({
-      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
+      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts, overpayPercentages,
     }) => {
       const itemsFromPage = [];
       const context2ItemsFromPage = getItemInfoFromPage(steamApps.CSGO.appID, '2').sort((a, b) => {
@@ -336,6 +337,15 @@ const getCSGOInventoryDataFromPage = () => new Promise((resolve) => {
                 if (overpay) {
                   const basePrice = parseFloat(price.price);
                   const overpayAmount = parseFloat(overpay.amount);
+                  const totalPrice = basePrice + overpayAmount;
+                  price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                }
+                
+                // Add overpay percentage if set
+                const overpayPct = getOverpayPercentage(assetID, overpayPercentages);
+                if (overpayPct) {
+                  const basePrice = parseFloat(price.price);
+                  const overpayAmount = basePrice * (overpayPct.percentage / 100);
                   const totalPrice = basePrice + overpayAmount;
                   price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
                 }
@@ -1125,6 +1135,10 @@ const addRightSideElements = (reRun) => {
               createOverpayModule(item).then((module) => {
                 inspectButton.parentNode.insertAdjacentElement('beforebegin', module);
               });
+              // eslint-disable-next-line no-use-before-define
+              createOverpayPercentageModule(item).then((module) => {
+                inspectButton.parentNode.insertAdjacentElement('beforebegin', module);
+              });
             }
           });
         }
@@ -1398,9 +1412,9 @@ const setInventoryTotal = () => {
 // recalculates the prices of own items after a custom price change (also triggered from other tabs)
 const refreshCustomPrices = () => {
   chrome.storage.local.get(
-    ['customItemPrices', 'overpayAmounts', 'prices', 'exchangeRate', 'currency', 'pricingProvider', 'pricingMode', 'itemPricing'],
+    ['customItemPrices', 'overpayAmounts', 'overpayPercentages', 'prices', 'exchangeRate', 'currency', 'pricingProvider', 'pricingMode', 'itemPricing'],
     ({
-      customItemPrices, overpayAmounts, prices, exchangeRate, currency, pricingProvider, pricingMode, itemPricing,
+      customItemPrices, overpayAmounts, overpayPercentages, prices, exchangeRate, currency, pricingProvider, pricingMode, itemPricing,
     }) => {
       if (!itemPricing || !isOwnInventory()) return;
       let total = 0.0;
@@ -1415,6 +1429,15 @@ const refreshCustomPrices = () => {
         if (overpay) {
           const basePrice = parseFloat(newPrice.price);
           const overpayAmount = parseFloat(overpay.amount);
+          const totalPrice = basePrice + overpayAmount;
+          newPrice = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+        }
+        
+        // Add overpay percentage if set
+        const overpayPct = getOverpayPercentage(item.assetid, overpayPercentages);
+        if (overpayPct) {
+          const basePrice = parseFloat(newPrice.price);
+          const overpayAmount = basePrice * (overpayPct.percentage / 100);
           const totalPrice = basePrice + overpayAmount;
           newPrice = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
         }
@@ -1444,48 +1467,56 @@ const createCustomPriceModule = (item) => new Promise((resolve) => {
     const custom = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency);
     const module = document.createElement('div');
     module.classList.add('customPriceModule');
-    module.style.marginBottom = '10px';
+    module.style.display = 'inline-flex';
+    module.style.alignItems = 'center';
+    module.style.marginRight = '15px';
+    module.style.marginBottom = '0';
+    module.style.gap = '4px';
 
     const hint = 'Override the price of this exact item with your own value (in your selected currency). Only you see it, and it is used in inventory totals and trade offers.';
     module.setAttribute('title', hint);
 
-    const label = document.createElement('div');
-    label.innerText = custom ? `Custom price: ${custom.display}` : 'Custom price: not set';
+    const label = document.createElement('span');
+    label.innerText = custom ? `Custom: ${custom.display}` : 'Custom:';
+    label.style.fontSize = '13px';
+    label.style.whiteSpace = 'nowrap';
     module.appendChild(label);
 
     const input = document.createElement('input');
     input.type = 'text';
-    input.placeholder = `Price (${sign})`;
-    input.style.width = '80px';
-    input.style.marginRight = '5px';
+    input.placeholder = `${sign}`;
+    input.style.width = '55px';
+    input.style.padding = '3px 5px';
+    input.style.fontSize = '13px';
     input.title = hint;
     if (custom) input.value = custom.price;
     module.appendChild(input);
 
     const saveButton = document.createElement('a');
     saveButton.classList.add('btn_small', 'btn_grey_white_innerfade');
-    saveButton.style.marginRight = '5px';
-    saveButton.innerHTML = '<span>Set price</span>';
+    saveButton.style.fontSize = '11px';
+    saveButton.innerHTML = '<span>save</span>';
     saveButton.title = hint;
     saveButton.addEventListener('click', () => {
       const value = parseFloat(input.value.replace(',', '.'));
       if (!Number.isFinite(value) || value < 0 || !exchangeRate) {
-        label.innerText = 'Enter a valid price';
+        label.innerText = 'Invalid';
         return;
       }
       setCustomPrice(item.assetid, value / exchangeRate, item.market_hash_name, item.name)
         .then(() => {
-          label.innerText = `Custom price: ${sign}${value.toFixed(2)}`;
+          label.innerText = `Custom: ${sign}${value.toFixed(2)}`;
         });
     });
     module.appendChild(saveButton);
 
     const resetButton = document.createElement('a');
     resetButton.classList.add('btn_small', 'btn_grey_white_innerfade');
-    resetButton.innerHTML = '<span>Reset</span>';
+    resetButton.style.fontSize = '11px';
+    resetButton.innerHTML = '<span>reset</span>';
     resetButton.addEventListener('click', () => {
       removeCustomPrice(item.assetid).then(() => {
-        label.innerText = 'Custom price: not set';
+        label.innerText = 'Custom:';
         input.value = '';
       });
     });
@@ -1501,33 +1532,40 @@ const createOverpayModule = (item) => new Promise((resolve) => {
     const overpay = getOverpayAmount(item.assetid, overpayAmounts, exchangeRate, currency);
     const module = document.createElement('div');
     module.classList.add('overpayModule');
-    module.style.marginBottom = '10px';
+    module.style.display = 'inline-flex';
+    module.style.alignItems = 'center';
+    module.style.marginRight = '15px';
+    module.style.marginBottom = '0';
+    module.style.gap = '4px';
 
     const hint = 'Set an overpay amount that will be added to the standard price (in your selected currency). Only you see it, and it is used in inventory totals and trade offers.';
     module.setAttribute('title', hint);
 
-    const label = document.createElement('div');
-    label.innerText = overpay ? `Overpay: ${overpay.display}` : 'Overpay: not set';
+    const label = document.createElement('span');
+    label.innerText = overpay ? `Overpay: ${overpay.display}` : 'Overpay:';
+    label.style.fontSize = '13px';
+    label.style.whiteSpace = 'nowrap';
     module.appendChild(label);
 
     const input = document.createElement('input');
     input.type = 'text';
-    input.placeholder = `Overpay (${sign})`;
-    input.style.width = '80px';
-    input.style.marginRight = '5px';
+    input.placeholder = `${sign}`;
+    input.style.width = '55px';
+    input.style.padding = '3px 5px';
+    input.style.fontSize = '13px';
     input.title = hint;
     if (overpay) input.value = overpay.amount;
     module.appendChild(input);
 
     const saveButton = document.createElement('a');
     saveButton.classList.add('btn_small', 'btn_grey_white_innerfade');
-    saveButton.style.marginRight = '5px';
-    saveButton.innerHTML = '<span>Set overpay</span>';
+    saveButton.style.fontSize = '11px';
+    saveButton.innerHTML = '<span>save</span>';
     saveButton.title = hint;
     saveButton.addEventListener('click', () => {
       const value = parseFloat(input.value.replace(',', '.'));
       if (!Number.isFinite(value) || value < 0 || !exchangeRate) {
-        label.innerText = 'Enter a valid amount';
+        label.innerText = 'Invalid';
         return;
       }
       setOverpayAmount(item.assetid, value / exchangeRate, item.market_hash_name, item.name)
@@ -1539,10 +1577,75 @@ const createOverpayModule = (item) => new Promise((resolve) => {
 
     const resetButton = document.createElement('a');
     resetButton.classList.add('btn_small', 'btn_grey_white_innerfade');
-    resetButton.innerHTML = '<span>Reset</span>';
+    resetButton.style.fontSize = '11px';
+    resetButton.innerHTML = '<span>reset</span>';
     resetButton.addEventListener('click', () => {
       removeOverpayAmount(item.assetid).then(() => {
-        label.innerText = 'Overpay: not set';
+        label.innerText = 'Overpay:';
+        input.value = '';
+      });
+    });
+    module.appendChild(resetButton);
+
+    resolve(module);
+  });
+});
+
+const createOverpayPercentageModule = (item) => new Promise((resolve) => {
+  chrome.storage.local.get(['overpayPercentages'], ({ overpayPercentages }) => {
+    const overpay = getOverpayPercentage(item.assetid, overpayPercentages);
+    const module = document.createElement('div');
+    module.classList.add('overpayPercentageModule');
+    module.style.display = 'inline-flex';
+    module.style.alignItems = 'center';
+    module.style.marginRight = '15px';
+    module.style.marginBottom = '0';
+    module.style.gap = '4px';
+
+    const hint = 'Set a percentage overpay that will be added to the standard price (e.g., 10% adds 10% to the item price). Only you see it, and it is used in inventory totals and trade offers.';
+    module.setAttribute('title', hint);
+
+    const label = document.createElement('span');
+    label.innerText = overpay ? `Overpay %: ${overpay.percentage}%` : 'Overpay %:';
+    label.style.fontSize = '13px';
+    label.style.whiteSpace = 'nowrap';
+    module.appendChild(label);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '%';
+    input.style.width = '55px';
+    input.style.padding = '3px 5px';
+    input.style.fontSize = '13px';
+    input.title = hint;
+    if (overpay) input.value = overpay.percentage;
+    module.appendChild(input);
+
+    const saveButton = document.createElement('a');
+    saveButton.classList.add('btn_small', 'btn_grey_white_innerfade');
+    saveButton.style.fontSize = '11px';
+    saveButton.innerHTML = '<span>save</span>';
+    saveButton.title = hint;
+    saveButton.addEventListener('click', () => {
+      const value = parseFloat(input.value.replace(',', '.'));
+      if (!Number.isFinite(value) || value < 0 || value > 999) {
+        label.innerText = 'Invalid %';
+        return;
+      }
+      setOverpayPercentage(item.assetid, value, item.market_hash_name, item.name)
+        .then(() => {
+          label.innerText = `Overpay %: ${value}%`;
+        });
+    });
+    module.appendChild(saveButton);
+
+    const resetButton = document.createElement('a');
+    resetButton.classList.add('btn_small', 'btn_grey_white_innerfade');
+    resetButton.style.fontSize = '11px';
+    resetButton.innerHTML = '<span>reset</span>';
+    resetButton.addEventListener('click', () => {
+      removeOverpayPercentage(item.assetid).then(() => {
+        label.innerText = 'Overpay %:';
         input.value = '';
       });
     });
@@ -1555,6 +1658,7 @@ const createOverpayModule = (item) => new Promise((resolve) => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes.customItemPrices) refreshCustomPrices();
   if (areaName === 'local' && changes.overpayAmounts) refreshCustomPrices();
+  if (areaName === 'local' && changes.overpayPercentages) refreshCustomPrices();
 });
 
 const unselectAllItems = () => {

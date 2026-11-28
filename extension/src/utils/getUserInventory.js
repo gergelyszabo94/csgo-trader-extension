@@ -1,7 +1,7 @@
 import { getFloatInfoFromCache } from 'utils/floatCaching';
 import itemTypes from 'utils/static/itemTypes';
 import {
-  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount,
+  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount, getOverpayPercentage,
 } from 'utils/pricing';
 import { getShortDate, parseSteamTradabilityDate } from 'utils/dateTime';
 import {
@@ -19,9 +19,9 @@ import { currencies } from 'utils/static/pricing';
 
 const getUserCSGOInventory = (steamID, contextID) => new Promise((resolve, reject) => {
   chrome.storage.local.get(
-    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
+    ['itemPricing', 'prices', 'currency', 'exchangeRate', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts', 'overpayPercentages'],
     ({
-      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
+      itemPricing, prices, currency, exchangeRate, pricingProvider, pricingMode, customItemPrices, overpayAmounts, overpayPercentages,
     }) => {
       const getRequest = new Request(`https://steamcommunity.com/profiles/${steamID}/inventory/json/${steamApps.CSGO.appID}/${contextID}/?l=english`);
       fetch(getRequest).then((response) => {
@@ -99,6 +99,15 @@ const getUserCSGOInventory = (steamID, contextID) => new Promise((resolve, rejec
                       if (overpay) {
                         const basePrice = parseFloat(price.price);
                         const overpayAmount = parseFloat(overpay.amount);
+                        const totalPrice = basePrice + overpayAmount;
+                        price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                      }
+                      
+                      // Add overpay percentage if set
+                      const overpayPct = getOverpayPercentage(assetID, overpayPercentages);
+                      if (overpayPct) {
+                        const basePrice = parseFloat(price.price);
+                        const overpayAmount = basePrice * (overpayPct.percentage / 100);
                         const totalPrice = basePrice + overpayAmount;
                         price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
                       }

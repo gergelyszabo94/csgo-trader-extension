@@ -1,6 +1,6 @@
 import { getFloatInfoFromCache } from 'utils/floatCaching';
 import {
-  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount,
+  getPrice, getStickerPriceTotal, getCustomPrice, getOverpayAmount, getOverpayPercentage,
 } from 'utils/pricing';
 import itemTypes from 'utils/static/itemTypes';
 import { getPattern, parseStickerInfo, parseCharmInfo } from 'utils/utilsModular';
@@ -8,9 +8,9 @@ import { currencies } from 'utils/static/pricing';
 
 const addPricesAndFloatsToInventory = (inventory) => new Promise((resolve, reject) => {
   chrome.storage.local.get(
-    ['prices', 'exchangeRate', 'currency', 'itemPricing', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts'],
+    ['prices', 'exchangeRate', 'currency', 'itemPricing', 'pricingProvider', 'pricingMode', 'customItemPrices', 'overpayAmounts', 'overpayPercentages'],
     ({
-      prices, exchangeRate, currency, itemPricing, pricingProvider, pricingMode, customItemPrices, overpayAmounts,
+      prices, exchangeRate, currency, itemPricing, pricingProvider, pricingMode, customItemPrices, overpayAmounts, overpayPercentages,
     }) => {
       if (itemPricing) {
         let total = 0.0;
@@ -37,6 +37,16 @@ const addPricesAndFloatsToInventory = (inventory) => new Promise((resolve, rejec
               if (overpay && item.price) {
                 const basePrice = parseFloat(item.price.price);
                 const overpayAmount = parseFloat(overpay.amount);
+                const totalPrice = basePrice + overpayAmount;
+                item.price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
+                total = total - basePrice + totalPrice;
+              }
+              
+              // Add overpay percentage if set
+              const overpayPct = getOverpayPercentage(item.assetid, overpayPercentages);
+              if (overpayPct && item.price) {
+                const basePrice = parseFloat(item.price.price);
+                const overpayAmount = basePrice * (overpayPct.percentage / 100);
                 const totalPrice = basePrice + overpayAmount;
                 item.price = { price: totalPrice.toFixed(2), display: currencies[currency].sign + totalPrice.toFixed(2) };
                 total = total - basePrice + totalPrice;

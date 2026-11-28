@@ -439,6 +439,32 @@ const removeOverpayAmount = (assetID) => new Promise((resolve) => {
   chrome.runtime.sendMessage({ overpayAmount: { action: 'remove', assetID } }, () => resolve());
 });
 
+const getOverpayPercentage = (assetID, overpayPercentages) => {
+  const overpay = overpayPercentages ? overpayPercentages[assetID] : undefined;
+  if (overpay === undefined || typeof overpay.percentage !== 'number') return null;
+  return { percentage: overpay.percentage };
+};
+
+const setOverpayPercentage = (assetID, percentage, marketHashName, name) => new Promise((resolve) => {
+  chrome.runtime.sendMessage({
+    overpayPercentage: {
+      action: 'set', assetID, percentage, marketHashName, name,
+    },
+  }, () => resolve());
+});
+
+const removeOverpayPercentage = (assetID) => new Promise((resolve) => {
+  chrome.runtime.sendMessage({ overpayPercentage: { action: 'remove', assetID } }, () => resolve());
+});
+
+const clearOverpayAmounts = () => new Promise((resolve) => {
+  chrome.runtime.sendMessage({ overpayAmount: { action: 'clear' } }, () => resolve());
+});
+
+const clearOverpayPercentages = () => new Promise((resolve) => {
+  chrome.runtime.sendMessage({ overpayPercentage: { action: 'clear' } }, () => resolve());
+});
+
 const getStickerPriceTotal = (stickers, currency) => {
   let total = 0.0;
   if (stickers !== null) {
@@ -572,5 +598,6 @@ export {
   addRealTimePriceIndicator, initPriceQueue,
   addRealTimePriceToPage, updateWalletCurrency, getOrderBook,
   getCustomPrice, setCustomPrice, removeCustomPrice, clearCustomPrices,
-  getOverpayAmount, setOverpayAmount, removeOverpayAmount,
+  getOverpayAmount, setOverpayAmount, removeOverpayAmount, clearOverpayAmounts,
+  getOverpayPercentage, setOverpayPercentage, removeOverpayPercentage, clearOverpayPercentages,
 };
