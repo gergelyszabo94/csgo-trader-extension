@@ -49,6 +49,14 @@
     color: rgb(255, 215, 0);
   }
 
+  .price {
+    position: absolute;
+    left: 5px;
+    bottom: 0;
+    color: white;
+    text-shadow: 0 0 4px black;
+  }
+
   &__image-container {
     position: relative;
 

@@ -16,7 +16,7 @@ import STS from 'components/Bookmarks/Bookmark/STS';
 import { getItemInventoryLink } from 'utils/simpleUtils';
 
 const Bookmark = ({
-  bookmarkData, editBookmark, removeBookmark,
+  bookmarkData, price, editBookmark, removeBookmark,
 }) => {
   const {
     added, itemInfo, notifTime, notifType, notify, owner,
@@ -99,6 +99,7 @@ const Bookmark = ({
           <STS st={itemInfo.isStatrack} s={itemInfo.isSouvenir} />
         </span>
         <img src={imageSRC} alt={itemInfo.name} title={itemInfo.name} />
+        {price && <span className="price">{price.display}</span>}
       </div>
       <div className="actions">
         <Action title="Add or edit a comment">

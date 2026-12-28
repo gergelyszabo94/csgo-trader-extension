@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 
 import Bookmark from 'components/Bookmarks/Bookmark/Bookmark';
+import { getStoredItemPrice } from 'utils/pricing';
+
+const pricingKeys = [
+  'itemPricing', 'prices', 'pricingProvider', 'pricingMode', 'exchangeRate', 'currency',
+  'customItemPrices', 'overpayAmounts', 'overpayPercentages',
+];
 
 const Bookmarks = () => {
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -12,6 +18,7 @@ const Bookmarks = () => {
   });
 
   const [bookmarks, setBookmarks] = useState([]);
+  const [pricingData, setPricingData] = useState({});
 
   const saveBookmarks = (bookmarksToSave) => {
     chrome.storage.local.set({ bookmarks: bookmarksToSave }, () => {
@@ -44,13 +51,32 @@ const Bookmarks = () => {
     chrome.storage.local.get('bookmarks', (result) => {
       setBookmarks(result.bookmarks);
     });
+
+    const loadPricingData = () => {
+      chrome.storage.local.get(pricingKeys, (result) => {
+        setPricingData(result);
+      });
+    };
+    loadPricingData();
+
+    // keeps the prices up to date when they get refreshed or the pricing options change
+    const listener = (changes, areaName) => {
+      if (areaName === 'local' && pricingKeys.some((key) => changes[key])) loadPricingData();
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
   }, []);
 
   return (
     <div>
       <h1>Bookmark and Notify</h1>
       <div className="bookmarks">
-        <BookmarkContent bookmarks={bookmarks} remove={removeBookmark} edit={editBookmark} />
+        <BookmarkContent
+          bookmarks={bookmarks}
+          pricingData={pricingData}
+          remove={removeBookmark}
+          edit={editBookmark}
+        />
       </div>
     </div>
   );
@@ -63,6 +89,7 @@ const BookmarkContent = (props) => {
     <Bookmark
       key={`${bookmark.itemInfo.appid}_${bookmark.itemInfo.contextid}_${bookmark.itemInfo.assetid}_${bookmark.added}`}
       bookmarkData={bookmark}
+      price={getStoredItemPrice(bookmark.itemInfo, props.pricingData)}
       removeBookmark={props.remove}
       editBookmark={props.edit}
     />

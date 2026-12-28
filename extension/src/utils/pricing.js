@@ -9,6 +9,7 @@ import DOMPurify from 'dompurify';
 import { findElementByIDs } from 'utils/itemsToElementsToItems';
 import { injectScript } from 'utils/injection';
 import { storageKeys } from 'utils/static/storageKeys';
+import steamApps from 'utils/static/steamApps';
 
 const priceQueue = {
   active: false,
@@ -465,6 +466,30 @@ const clearOverpayPercentages = () => new Promise((resolve) => {
   chrome.runtime.sendMessage({ overpayPercentage: { action: 'clear' } }, () => resolve());
 });
 
+// current price of a stored CS2 item (a bookmark for example), based on the user's pricing settings
+// custom prices and overpays only exist for the user's own items, returns null when there is no price
+const getStoredItemPrice = (item, {
+  itemPricing, prices, pricingProvider, pricingMode, exchangeRate, currency,
+  customItemPrices, overpayAmounts, overpayPercentages,
+}) => {
+  if (!itemPricing || String(item.appid) !== steamApps.CSGO.appID) return null;
+
+  const basePrice = getCustomPrice(item.assetid, customItemPrices, exchangeRate, currency)
+    || getPrice(item.market_hash_name, item.dopplerInfo || null, prices || {},
+      pricingProvider, pricingMode, exchangeRate, currency);
+  let price = parseFloat(basePrice.price);
+
+  const overpay = getOverpayAmount(item.assetid, overpayAmounts, exchangeRate, currency);
+  if (overpay) price += parseFloat(overpay.amount);
+
+  const overpayPercentage = getOverpayPercentage(item.assetid, overpayPercentages);
+  if (overpayPercentage) price *= 1 + (overpayPercentage.percentage / 100);
+
+  return price > 0
+    ? { price: price.toFixed(2), display: currencies[currency].sign + price.toFixed(2) }
+    : null;
+};
+
 const getStickerPriceTotal = (stickers, currency) => {
   let total = 0.0;
   if (stickers !== null) {
@@ -600,4 +625,5 @@ export {
   getCustomPrice, setCustomPrice, removeCustomPrice, clearCustomPrices,
   getOverpayAmount, setOverpayAmount, removeOverpayAmount, clearOverpayAmounts,
   getOverpayPercentage, setOverpayPercentage, removeOverpayPercentage, clearOverpayPercentages,
+  getStoredItemPrice,
 };
